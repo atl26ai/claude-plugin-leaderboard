@@ -1,6 +1,7 @@
 # Claude Code plugin leaderboard
 
-A daily, static table of the plugins and skills in Anthropic's official Claude Code marketplaces, with public indicators:
+A daily, static table of the plugins and skills in Anthropic's official Claude Code marketplaces, plus the 100 most-starred
+community marketplaces on GitHub (repos with a `.claude-plugin/marketplace.json`, found weekly by repository search), with public indicators:
 installs (Anthropic's published weekly stats), stars and star growth, npm and release downloads, latest release, last
 commit, open issues, licence, security advisories, and links to public discussion. Unofficial; not affiliated with Anthropic.
 

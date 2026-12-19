@@ -109,6 +109,8 @@ def build_rows(latest, snaps, hist):
 
 def supply_flags(r, now):
     f = []
+    if r['source_kind'] == 'community':
+        f.append(('warn', 'community marketplace: not reviewed by Anthropic'))
     if r['source_kind'] in ('url', 'git-subdir', 'github') and not r.get('pinned_sha'):
         f.append(('warn', 'source not pinned to a commit'))
     if r['source_kind'] == 'command':
@@ -169,6 +171,8 @@ def suggestions(rows, now):
     for r in rows:
         text = f"{r['name']} {r['description']} {r['category']}".lower()
         hits = [n for n, kws in NEEDS.items() if any(k in text for k in kws)]
+        if r['source_kind'] == 'community':     # suggestions come from the official marketplaces only
+            continue
         if not hits or any(lvl == 'bad' for lvl, _ in r['flags']) or (r.get('installs') or 0) < MIN_INSTALLS:
             continue
         if r.get('pushed_at') and (now - d(r['pushed_at'])).days > 180:
@@ -227,7 +231,7 @@ def page(title, body, depth=0):
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{E(title)}</title><meta name="robots" content="index,follow"><style>{CSS}</style></head><body>'
             f'<header><h1><a href="{up}index.html" style="color:inherit">Claude Code plugin leaderboard</a></h1>'
-            f'<p class="sub">Official marketplaces · public data only · <a href="{up}about.html">how it works</a> · '
+            f'<p class="sub">Official and community marketplaces · public data only · <a href="{up}about.html">how it works</a> · '
             f'<a href="{up}suggestions.json">suggestions.json</a> · <a href="{up}data/latest.json">data</a></p></header>'
             f'<main>{body}</main><footer>Unofficial. Not affiliated with Anthropic. Numbers come from public APIs; '
             f'see <a href="{up}about.html">sources and limits</a>. Nothing here is a recommendation to install.</footer></body></html>')
@@ -244,27 +248,30 @@ const cols=[['#','',0],['Name','name',0],['What it does','description',0],['Inst
 function v(r,k){if(k==='inst')return W==='30d'?r.installs_30d:r.installs_week;if(k==='sg')return r['stars_'+W];if(k==='npm')return r['npm_'+W];return r[k]}
 function f(n){return n==null?'—':n.toLocaleString('en')}
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
-function draw(){const q=document.getElementById('q').value.toLowerCase(),kind=document.getElementById('kind').value,mk=document.getElementById('mk').value;
-let rs=D.filter(r=>(!kind||r.kind===kind)&&(!mk||r.marketplace===mk)&&(!q||(r.name+' '+r.description+' '+r.category+' '+r.author).toLowerCase().includes(q)));
-const k=K||'inst';rs.sort((a,b)=>{let x=v(a,k),y=v(b,k);if(x==null&&y==null){x=a.stars_7d;y=b.stars_7d}if(x==null)return 1;if(y==null)return -1;
+function dk(){return document.getElementById('src').value==='community'?'stars':'inst'}
+function draw(){const q=document.getElementById('q').value.toLowerCase(),kind=document.getElementById('kind').value,mk=document.getElementById('mk').value,src=document.getElementById('src').value;
+let rs=D.filter(r=>(src==='all'||(src==='community')===(r.source_kind==='community'))&&(!kind||r.kind===kind)&&(!mk||r.marketplace===mk)&&(!q||(r.name+' '+r.description+' '+r.category+' '+r.author+' '+(r.plugins||[]).join(' ')).toLowerCase().includes(q)));
+const k=K||dk();rs.sort((a,b)=>{let x=v(a,k),y=v(b,k);if(x==null&&y==null){x=a.stars_7d??a.stars;y=b.stars_7d??b.stars}if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;
 if(typeof x==='string')return desc?y.localeCompare(x):x.localeCompare(y);return desc?y-x:x-y});
-document.getElementById('h').innerHTML=cols.map(([t,k,n])=>`<th class="${n?'n':''}" data-k="${k}">${t}${(K||'inst')===k?(desc?' ↓':' ↑'):''}</th>`).join('');
-document.getElementById('b').innerHTML=rs.map((r,i)=>`<tr><td class="n d">${i+1}</td><td><a href="p/${r.slug}.html"><b>${esc(r.display)}</b></a><div class="d">${esc(r.marketplace)}${r.author?' · '+esc(r.author):''}</div>${r.flags.filter(x=>x[0]!=='info').map(x=>`<span class="flag ${x[0]}">${esc(x[1])}</span>`).join('')}</td>
+document.getElementById('h').innerHTML=cols.map(([t,k,n])=>`<th class="${n?'n':''}" data-k="${k}">${t}${(K||dk())===k?(desc?' ↓':' ↑'):''}</th>`).join('');
+document.getElementById('b').innerHTML=rs.map((r,i)=>`<tr><td class="n d">${i+1}</td><td><a href="p/${r.slug}.html"><b>${esc(r.display)}</b></a><div class="d">${esc(r.source_kind==='community'?r.repo:r.marketplace)}${r.author?' · '+esc(r.author):''}${r.plugin_count?' · '+r.plugin_count+' plugin'+(r.plugin_count>1?'s':''):''}</div>${r.flags.filter(x=>x[0]!=='info').map(x=>`<span class="flag ${x[0]}">${esc(x[1])}</span>`).join('')}</td>
 <td class="d">${esc(r.description)}</td><td class="n">${f(r.installs)}</td><td class="n">${W==='today'&&r.installs_week!=null?'<span class=d title="weekly source">wk </span>':''}${f(v(r,'inst'))}</td>
 <td class="n">${r.shared_repo?'<span class=d title="shared repository">shared</span>':f(r.stars)}</td><td class="n">${f(v(r,'sg'))}</td><td class="n">${f(v(r,'npm'))}</td><td class="d">${esc(r.pushed_at||'—')}</td><td class="d">${esc(r.license||'—')}</td></tr>`).join('');
 document.getElementById('cnt').textContent=rs.length+' of '+D.length+' entries';
 document.querySelectorAll('th[data-k]').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(!k)return;desc=(K===k)?!desc:true;K=k;draw()})}
 document.querySelectorAll('nav.tabs button').forEach(b=>b.onclick=()=>{W=b.dataset.w;document.querySelectorAll('nav.tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));
-document.getElementById('wn').textContent=b.dataset.note;draw()});['q','kind','mk'].forEach(i=>document.getElementById(i).oninput=draw);draw();
+document.getElementById('wn').textContent=b.dataset.note;draw()});['q','kind','mk'].forEach(i=>document.getElementById(i).oninput=draw);
+document.getElementById('src').oninput=()=>{K=null;desc=true;const c=document.getElementById('src').value==='community';document.getElementById('kind').disabled=c;if(c)document.getElementById('kind').value='';draw()};draw();
 """
 
 
 def index_html(rows, meta, latest):
     keep = ('slug', 'id', 'name', 'display', 'marketplace', 'kind', 'description', 'category', 'author', 'installs',
             'installs_week', 'installs_30d', 'stars', 'shared_repo', 'stars_today', 'stars_7d', 'stars_30d',
-            'npm_today', 'npm_7d', 'npm_30d', 'pushed_at', 'license', 'flags')
+            'npm_today', 'npm_7d', 'npm_30d', 'pushed_at', 'license', 'flags', 'source_kind', 'repo', 'plugin_count', 'plugins')
     data = json.dumps([{k: r.get(k) for k in keep} for r in rows], ensure_ascii=False).replace('</', '<\\/')
-    mks = sorted({r['marketplace'] for r in rows})
+    mks = sorted({r['marketplace'] for r in rows if r['source_kind'] != 'community'})
+    comm = latest.get('community') or {}
     wk = f"{meta['installs_prev']} → {meta['installs_last']}" if meta['installs_prev'] else 'not enough points yet'
     notes = {
         'today': f'Today: stars and npm downloads for the last day. Anthropic publishes installs weekly, so "installs gained" shows the latest weekly change ({wk}).',
@@ -274,13 +281,17 @@ def index_html(rows, meta, latest):
     tabs = ''.join(f'<button data-w="{w}" data-note="{E(notes[w])}" aria-pressed="{str(w == "7d").lower()}">{t}</button>'
                    for w, t in (('today', 'Today'), ('7d', '7 days'), ('30d', '30 days')))
     body = (f'<nav class="tabs">{tabs}</nav><p class="note" id="wn">{E(notes["7d"])}</p>'
-            f'<div class="bar"><input id="q" placeholder="Search name, purpose, author…" size="32">'
+            f'<div class="bar"><select id="src"><option value="official">Official marketplaces</option>'
+            f'<option value="community">Community marketplaces (GitHub)</option><option value="all">All</option></select>'
+            f'<input id="q" placeholder="Search name, purpose, author…" size="32">'
             f'<select id="kind"><option value="">Plugins and skills</option><option value="plugin">Plugins</option><option value="skills">Skills</option></select>'
             f'<select id="mk"><option value="">All marketplaces</option>{"".join(f"<option>{E(m)}</option>" for m in mks)}</select>'
             f'<span class="note" id="cnt"></span></div>'
             f'<table><thead><tr id="h"></tr></thead><tbody id="b"></tbody></table>'
             f'<p class="note">Updated {E(latest["generated_at"])} UTC. "shared" = the entry lives in a repository with other entries, '
-            f'so its stars are not its own. Click a column to sort.</p>'
+            f'so its stars are not its own. Click a column to sort. Community marketplaces: the {len(comm.get("marketplaces") or [])} most-starred public GitHub '
+            f'repositories with a <code>.claude-plugin/marketplace.json</code> (last searched {E(comm.get("checked_at") or "—")}); '
+            f'they have no published install counts and are <b>not reviewed by Anthropic</b>.</p>'
             f'<script type="application/json" id="rows">{data}</script><script>{INDEX_JS}</script>')
     return page('Claude Code plugin leaderboard', body)
 
@@ -305,6 +316,12 @@ def entry_html(r):
           ('Refreshed', E(r.get('refreshed') or '—') + (' (kept from an earlier day)' if r.get('stale') else ''))]
     if r.get('skills'):
         dl.insert(3, ('Skills', E(', '.join(r['skills']))))
+    if r['source_kind'] == 'community':
+        dl[0] = ('Marketplace', 'community, on GitHub (not reviewed by Anthropic)')
+        dl.insert(3, (f"Plugins ({r.get('plugin_count') or 0})", E(', '.join(r.get('plugins') or [])
+                      + (' …' if (r.get('plugin_count') or 0) > len(r.get('plugins') or []) else ''))))
+        dl = [x for x in dl if not x[0].startswith('Installs') and x[0] != 'Pinned to']
+        dl.append(('Installs', 'not published for community marketplaces'))
     links = ''.join(f'<li><a href="{E(i["url"])}">{E(i["title"])}</a> <span class="d">{i["comments"]} comments, {i["state"]}</span></li>'
                     for i in r.get('issues_top') or [])
     links += ''.join(f'<li><a href="{E(h["url"])}">{E(h["title"])}</a> <span class="d">Hacker News, {h["points"]} points, {h["date"]}</span></li>'
@@ -331,6 +348,11 @@ marketplaces, with public indicators of use and health. It is unofficial and not
 It covers that marketplace only and is updated about weekly, so installs gained are weekly figures.</li>
 <li><b>Entries</b>: the <code>.claude-plugin/marketplace.json</code> files of anthropics/claude-plugins-official,
 anthropics/knowledge-work-plugins and anthropics/skills.</li>
+<li><b>Community marketplaces</b>: once a week, GitHub repository search (topics such as claude-code-plugin, claude-plugins,
+claude-code-marketplace and claude-skills, plus names) for public, non-fork repositories with at least 20 stars; each candidate is kept
+only if it really contains a <code>.claude-plugin/marketplace.json</code> with plugins. The 100 most-starred are listed, one row per
+marketplace. Repositories without topics or a matching name can be missed. They are not reviewed by Anthropic, have no published
+install counts, and never appear in the suggestions.</li>
 <li><b>Stars, releases, commits, issues, licence, advisories</b>: the GitHub REST API, read with the workflow's built-in token,
 within GitHub's rate limits. Star growth is the difference between daily snapshots, so the 7- and 30-day columns fill in as snapshots build up (GitHub no longer lists stargazers with dates).</li>
 <li><b>Downloads</b>: the <a href="https://github.com/npm/registry/blob/main/docs/download-counts.md">npm downloads API</a>, for
