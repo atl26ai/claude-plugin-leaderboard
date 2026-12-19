@@ -1,0 +1,46 @@
+name: daily snapshot and site
+
+on:
+  schedule:
+    - cron: "17 6 * * *"    # 06:17 UTC, after Anthropic's weekly stats push (Fri ~06:00) and npm's daily data
+    - cron: "17 18 * * *"   # second run refreshes the repos the first run could not reach within the rate limit
+  workflow_dispatch:
+
+permissions:
+  contents: write   # commit the daily snapshot
+  pages: write      # deploy the site
+  id-token: write   # required by deploy-pages
+
+concurrency:
+  group: daily
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      # Every action is pinned to a full commit SHA (tag in the comment); Dependabot proposes updates.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - name: Fetch public data (standard-library Python, built-in token only)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -I build/fetch.py
+      - name: Build site (fails on anything that looks private)
+        run: python3 -I build/render.py
+      - name: Commit snapshot
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet || git commit -m "snapshot $(date -u +%F) $(date -u +%H%M)"
+          git push
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d   # v6.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf   # v5.0.1
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346   # v5.0.1
